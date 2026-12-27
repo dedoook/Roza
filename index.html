@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>🌹</title>
+<title>🌹 v2</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   html,body{margin:0;height:100%;background:#050203;overflow:hidden;
@@ -12,14 +12,14 @@
             touch-action:manipulation}
   canvas{display:block;width:100%;height:100%}
   #hint{position:fixed;left:0;right:0;bottom:20px;text-align:center;
-        color:#ff6b6b;font:13px/1.4 -apple-system,system-ui,monospace;
-        opacity:.75;pointer-events:none;transition:opacity .8s;
+        color:#ff6b6b;font:14px/1.4 -apple-system,system-ui,monospace;
+        opacity:.8;pointer-events:none;
         text-shadow:0 0 12px rgba(255,107,107,.6)}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hint">тапни — расцветёт заново 🌹</div>
+<div id="hint">v2 · тапни 🌹</div>
 <script>
 const tg = window.Telegram?.WebApp;
 if (tg){ tg.ready(); tg.expand(); tg.setHeaderColor?.('#050203'); tg.setBackgroundColor?.('#050203'); }
@@ -93,7 +93,7 @@ function drawPetal(cx, cy, angle, len, wid, layer){
   x.restore();
 }
 
-function drawRose(cx, cy, scale, t, bloom){
+function drawRose(cx, cy, scale){
   const sh = x.createRadialGradient(cx, cy+10*scale, 0, cx, cy+10*scale, 170*scale);
   sh.addColorStop(0,'rgba(0,0,0,0.55)');
   sh.addColorStop(0.6,'rgba(0,0,0,0.25)');
@@ -105,10 +105,10 @@ function drawRose(cx, cy, scale, t, bloom){
 
   const layers = 6;
   for (let L = layers-1; L >= 0; L--){
-    const n    = 7 + L*2;
-    const len  = (58 + L*24) * scale * (0.4 + 0.6*bloom);
-    const wid  = (22 + L*7)  * scale * (0.4 + 0.6*bloom);
-    const off  = L*0.42 + Math.sin(t*0.0008 + L)*0.06;
+    const n   = 7 + L*2;
+    const len = (58 + L*24) * scale;
+    const wid = (22 + L*7)  * scale;
+    const off = L*0.42;
     for (let i = 0; i < n; i++){
       const a = (i/n)*Math.PI*2 + off;
       drawPetal(cx, cy, a, len, wid, Math.min(L,5));
@@ -171,12 +171,10 @@ function drawStem(cx, cy, scale, grow){
     x.strokeStyle = 'rgba(0,0,0,0.28)';
     x.lineWidth = 1.2;
     x.beginPath(); x.moveTo(4,0); x.quadraticCurveTo(40,-4,72,-1); x.stroke();
-    x.strokeStyle = 'rgba(255,255,255,0.18)';
-    x.beginPath(); x.moveTo(8,-6); x.quadraticCurveTo(40,-18,68,-8); x.stroke();
     x.restore();
   }
-  leaf(cx + 8*scale,  cy + 78*scale, -0.55, scale*grow);
-  leaf(cx - 8*scale,  cy + 138*scale, Math.PI + 0.55, scale*0.92*grow);
+  leaf(cx + 8*scale, cy + 78*scale, -0.55, scale*grow);
+  leaf(cx - 8*scale, cy + 138*scale, Math.PI + 0.55, scale*0.92*grow);
   x.restore();
 }
 
@@ -186,12 +184,9 @@ function spawnSparks(cx, cy, scale, n){
     const a = Math.random()*Math.PI*2;
     const r = (40 + Math.random()*120)*scale;
     sparks.push({
-      x: cx + Math.cos(a)*r,
-      y: cy + Math.sin(a)*r,
-      vx: (Math.random()-0.5)*0.3,
-      vy: -0.2 - Math.random()*0.5,
-      life: 1,
-      size: (0.8 + Math.random()*1.6)*scale
+      x: cx + Math.cos(a)*r, y: cy + Math.sin(a)*r,
+      vx: (Math.random()-0.5)*0.3, vy: -0.2 - Math.random()*0.5,
+      life: 1, size: (0.8 + Math.random()*1.6)*scale
     });
   }
 }
@@ -207,23 +202,24 @@ function drawSparks(){
   x.globalAlpha = 1;
 }
 
-// === ГЛАВНЫЙ ФИКС: bloomStart задаётся на первом кадре RAF ===
-let bloomStart = 0, exploded = false, lastTapTime = 0;
+// ====== ЛОГИКА АНИМАЦИИ ======
+let needReset = true;
+let bloomStart = 0;
+let exploded = false;
+let lastTapTime = 0;
+let tapCount = 0;
 
-function resetBloom(){
-  bloomStart = 0;
-  exploded = false;
-  sparks.length = 0;
-}
-
-function loop(ts){
-  if (!bloomStart) bloomStart = ts;
+function draw(){
+  const ts = performance.now();
+  if (needReset){
+    bloomStart = ts;
+    needReset = false;
+  }
   const elapsed = ts - bloomStart;
   const bloom = easeOut(Math.min(1, elapsed/1600));
   const grow  = easeOut(Math.min(1, elapsed/2200));
 
   x.clearRect(0,0,W,H);
-
   const scale = Math.min(W,H)/560;
   const cx = W/2;
   const cy = H*0.40;
@@ -238,13 +234,13 @@ function loop(ts){
 
   drawStem(cx, cy, scale, grow);
 
-  const totalScale = (0.4 + 0.6*bloom) * breathe;
+  const totalScale = (0.25 + 0.75*bloom) * breathe;
   x.save();
   x.translate(cx, cy);
   x.scale(totalScale, totalScale);
   x.rotate(Math.sin(ts*0.0006)*0.02);
   x.translate(-cx, -cy);
-  drawRose(cx, cy, scale, ts, bloom);
+  drawRose(cx, cy, scale);
   x.restore();
 
   if (!exploded && bloom > 0.98){
@@ -253,17 +249,19 @@ function loop(ts){
   }
   drawSparks();
 
-  requestAnimationFrame(loop);
+  requestAnimationFrame(draw);
 }
-requestAnimationFrame(loop);
+requestAnimationFrame(draw);
 
-// === ГЛАВНЫЙ ФИКС: три обработчика для iOS/Telegram ===
 function onTap(){
   const now = Date.now();
-  if (now - lastTapTime < 250) return;
+  if (now - lastTapTime < 300) return;
   lastTapTime = now;
-  document.getElementById('hint').style.opacity = 0;
-  resetBloom();
+  tapCount++;
+  needReset = true;
+  exploded = false;
+  sparks.length = 0;
+  document.getElementById('hint').textContent = 'v2 · тап ' + tapCount + ' 🌹';
 }
 document.addEventListener('click', onTap);
 document.addEventListener('touchend', onTap);
