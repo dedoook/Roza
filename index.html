@@ -3,50 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>🌹 v3</title>
+<title>🌹 v5</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 html,body{margin:0;height:100%;background:#050203;overflow:hidden;touch-action:manipulation;
           -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 canvas{display:block;width:100%;height:100%}
-#hint{position:fixed;left:0;right:0;bottom:20px;text-align:center;color:#ff6b6b;
-      font:14px -apple-system,system-ui,monospace;pointer-events:none;
-      text-shadow:0 0 12px rgba(255,107,107,.6)}
-#dbg{position:fixed;top:10px;left:10px;color:#0f0;font:11px monospace;
-     background:rgba(0,0,0,0.75);padding:6px 8px;border-radius:4px;
-     pointer-events:none;z-index:10;max-width:90vw;word-break:break-all}
+#hint{position:fixed;left:0;right:0;bottom:22px;text-align:center;color:#ff6b6b;
+      font:13px -apple-system,system-ui,monospace;pointer-events:none;
+      text-shadow:0 0 12px rgba(255,107,107,.6);letter-spacing:1px}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hint">v3 · тапни 🌹</div>
-<div id="dbg">loading...</div>
+<div id="hint">тапни 🌹</div>
 <script>
 const tg = window.Telegram?.WebApp;
 if (tg){ tg.ready(); tg.expand(); tg.setHeaderColor?.('#050203'); tg.setBackgroundColor?.('#050203'); }
 
 const c = document.getElementById('c');
 const x = c.getContext('2d');
-const dbg = document.getElementById('dbg');
 const hint = document.getElementById('hint');
 let W, H, DPR = Math.min(devicePixelRatio || 1, 2);
-
 function fit() {
   W = innerWidth; H = innerHeight;
   c.width = W*DPR; c.height = H*DPR;
-  c.style.width = W+'px'; c.style.height = H+'px';
-  x.setTransform(DPR,0,0,DPR,0,0);
+  c.style.width = W + 'px'; c.style.height = H + 'px';
+  x.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 fit();
-window.addEventListener('resize', fit);
+addEventListener('resize', fit);
 
-const DARK  = ['#3a0000','#4a0000','#5c0000','#6d0000','#7a0000'];
-const MID   = ['#8b0000','#a80000','#c1121f','#d7263d','#e5383b'];
-const LIGHT = ['#c1121f','#e5383b','#ff4d5e','#ff6b7a','#ff8a94'];
+// ---- палитра ----
+const DARK  = ['#2b0000','#3a0000','#4a0000','#5c0000','#6d0000','#7a0000'];
+const MID   = ['#7a0000','#8b0000','#a80000','#c1121f','#d7263d','#e5383b'];
+const LIGHT = ['#c1121f','#e5383b','#ff4d5e','#ff6b7a','#ff8a94','#ffb3ba'];
 
+// ---- состояние ----
+let bloomStart = -1;
+let tapCount = 0;
+const sparks = [];
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+
+// ---- лепесток ----
 function petalPath(ctx, len, wid) {
   ctx.beginPath();
-  ctx.moveTo(0,0);
+  ctx.moveTo(0, 0);
   ctx.bezierCurveTo(len*0.25, -wid*1.15, len*0.85, -wid*0.95, len, -wid*0.05);
   ctx.bezierCurveTo(len*0.92,  wid*0.35, len*0.55,  wid*0.75, len*0.15, wid*0.35);
   ctx.bezierCurveTo(len*0.05,  wid*0.25, len*0.01, wid*0.08, 0, 0);
@@ -57,105 +59,286 @@ function drawPetal(ctx, cx, cy, angle, len, wid, layer) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(angle);
+
+  // тень под лепестком
+  ctx.save();
+  ctx.translate(2, 3);
+  petalPath(ctx, len, wid);
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.fill();
+  ctx.restore();
+
+  // основной градиент
   const g = ctx.createLinearGradient(0, -wid*0.6, len, wid*0.3);
-  g.addColorStop(0, DARK[layer]);
-  g.addColorStop(0.45, MID[layer]);
-  g.addColorStop(0.80, LIGHT[layer]);
-  g.addColorStop(1, '#ffd0d6');
+  const L = Math.min(layer, 5);
+  g.addColorStop(0, DARK[L]);
+  g.addColorStop(0.45, MID[L]);
+  g.addColorStop(0.80, LIGHT[L]);
+  g.addColorStop(1, '#ffe4e8');
   petalPath(ctx, len, wid);
   ctx.fillStyle = g;
   ctx.fill();
-  const sh = ctx.createRadialGradient(0,0,0, 0,0,len*0.8);
-  sh.addColorStop(0, 'rgba(0,0,0,0.5)');
+
+  // внутренняя тень у основания
+  const sh = ctx.createRadialGradient(0, 0, 0, 0, 0, len*0.8);
+  sh.addColorStop(0, 'rgba(0,0,0,0.55)');
+  sh.addColorStop(0.35, 'rgba(0,0,0,0.18)');
   sh.addColorStop(1, 'rgba(0,0,0,0)');
   petalPath(ctx, len, wid);
   ctx.fillStyle = sh;
   ctx.fill();
+
+  // блик по верхнему краю
+  ctx.save();
+  petalPath(ctx, len, wid);
+  ctx.clip();
+  const hl = ctx.createLinearGradient(0, -wid*0.9, len*0.6, -wid*0.2);
+  hl.addColorStop(0, 'rgba(255,255,255,0)');
+  hl.addColorStop(0.5, 'rgba(255,220,225,0.4)');
+  hl.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hl;
+  ctx.fillRect(0, -wid*1.2, len*1.1, wid*1.2);
+  ctx.restore();
+
+  // прожилка
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(len*0.08, 0);
+  ctx.quadraticCurveTo(len*0.55, -wid*0.15, len*0.92, -wid*0.02);
+  ctx.stroke();
+
   ctx.restore();
 }
 
-function drawRose(ctx, cx, cy, scale, bloom) {
+// ---- роза ----
+function drawRose(ctx, cx, cy, scale, bloom, t) {
+  // мягкая тень-подложка
+  const sh = ctx.createRadialGradient(cx, cy+12*scale, 0, cx, cy+12*scale, 180*scale);
+  sh.addColorStop(0, 'rgba(0,0,0,0.6)');
+  sh.addColorStop(0.6, 'rgba(0,0,0,0.25)');
+  sh.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = sh;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy+14*scale, 180*scale*bloom, 48*scale*bloom, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // слои лепестков снаружи внутрь
   const layers = 6;
   for (let L = layers - 1; L >= 0; L--) {
     const n = 7 + L*2;
     const len = (58 + L*24) * scale * bloom;
     const wid = (22 + L*7) * scale * bloom;
+    const off = L * 0.42 + Math.sin(t*0.0008 + L) * 0.05;
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + L * 0.42;
-      drawPetal(ctx, cx, cy, a, len, wid, Math.min(L, 4));
+      const a = (i / n) * Math.PI * 2 + off;
+      drawPetal(ctx, cx, cy, a, len, wid, L);
     }
   }
-  ctx.fillStyle = '#b71c1c';
-  ctx.beginPath(); ctx.arc(cx, cy, 16*scale*bloom, 0, Math.PI*2); ctx.fill();
-  ctx.fillStyle = '#ffb3ba';
-  ctx.beginPath(); ctx.arc(cx, cy, 6*scale*bloom, 0, Math.PI*2); ctx.fill();
+
+  // сердцевина
+  const coreR = 20*scale*bloom;
+  const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR);
+  cg.addColorStop(0, '#ffe4e8');
+  cg.addColorStop(0.3, '#ffb3ba');
+  cg.addColorStop(0.6, '#e5383b');
+  cg.addColorStop(1, '#5c0000');
+  ctx.fillStyle = cg;
+  ctx.beginPath(); ctx.arc(cx, cy, coreR, 0, Math.PI*2); ctx.fill();
+
+  // спираль в сердцевине
+  ctx.strokeStyle = 'rgba(255,220,225,0.6)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  for (let k = 0; k < 7; k += 0.12) {
+    const r = k * 2.4 * scale * bloom;
+    const px = cx + Math.cos(k*2.1) * r;
+    const py = cy + Math.sin(k*2.1) * r;
+    if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
 }
 
+// ---- стебель ----
 function drawStem(ctx, cx, cy, scale, grow) {
-  ctx.strokeStyle = '#1b5e20';
-  ctx.lineWidth = 7*scale;
+  if (grow < 0.01) return;
+
+  // стебель с градиентом
+  const sg = ctx.createLinearGradient(cx-8*scale, cy, cx+8*scale, cy+210*scale*grow);
+  sg.addColorStop(0, '#143d18');
+  sg.addColorStop(0.5, '#1b5e20');
+  sg.addColorStop(1, '#2e7d32');
+  ctx.strokeStyle = sg;
+  ctx.lineWidth = 8*scale;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(cx, cy);
-  ctx.bezierCurveTo(cx+16*scale, cy+90*scale, cx-16*scale, cy+150*scale, cx, cy+210*scale*grow);
+  ctx.bezierCurveTo(cx+16*scale, cy+90*scale,
+                    cx-16*scale, cy+150*scale,
+                    cx, cy+210*scale*grow);
   ctx.stroke();
-  ctx.save();
-  ctx.translate(cx + 8*scale, cy + 80*scale);
-  ctx.rotate(-0.5);
-  ctx.fillStyle = '#2e7d32';
-  ctx.beginPath(); ctx.ellipse(35*scale, 0, 35*scale, 14*scale, 0, 0, Math.PI*2); ctx.fill();
-  ctx.restore();
-  ctx.save();
-  ctx.translate(cx - 8*scale, cy + 130*scale);
-  ctx.rotate(Math.PI + 0.5);
-  ctx.fillStyle = '#2e7d32';
-  ctx.beginPath(); ctx.ellipse(30*scale, 0, 30*scale, 12*scale, 0, 0, Math.PI*2); ctx.fill();
-  ctx.restore();
+
+  // блик на стебле
+  ctx.strokeStyle = 'rgba(102,187,106,0.55)';
+  ctx.lineWidth = 2*scale;
+  ctx.beginPath();
+  ctx.moveTo(cx-1.5*scale, cy+8*scale);
+  ctx.bezierCurveTo(cx+14*scale, cy+90*scale,
+                    cx-14*scale, cy+150*scale,
+                    cx+1*scale, cy+205*scale*grow);
+  ctx.stroke();
+
+  // листья
+  function leaf(px, py, rot, s) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(rot);
+    ctx.scale(s, s);
+    // тень листа
+    ctx.save();
+    ctx.translate(3, 4);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(30, -32, 72, -20, 82, -2);
+    ctx.bezierCurveTo(70, 24, 30, 32, 0, 0);
+    ctx.fill();
+    ctx.restore();
+    // сам лист
+    const lg = ctx.createLinearGradient(0, 0, 82, 0);
+    lg.addColorStop(0, '#143d18');
+    lg.addColorStop(0.5, '#2e7d32');
+    lg.addColorStop(1, '#66bb6a');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(30, -32, 72, -20, 82, -2);
+    ctx.bezierCurveTo(70, 24, 30, 32, 0, 0);
+    ctx.fill();
+    // центральная прожилка
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(4, 0);
+    ctx.quadraticCurveTo(40, -4, 76, -1);
+    ctx.stroke();
+    // боковые прожилки
+    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+    ctx.lineWidth = 0.8;
+    for (let k = 1; k <= 3; k++) {
+      const t = k / 4;
+      const bx = 4 + t * 68;
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + 8, -10);
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + 8, 10);
+      ctx.stroke();
+    }
+    // блик
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(8, -6);
+    ctx.quadraticCurveTo(40, -22, 72, -8);
+    ctx.stroke();
+    ctx.restore();
+  }
+  leaf(cx + 8*scale, cy + 80*scale, -0.55, scale * grow);
+  leaf(cx - 8*scale, cy + 138*scale, Math.PI + 0.55, scale * 0.92 * grow);
 }
 
-let bloomStart = -1;
-let tapCount = 0;
-let errMsg = '';
+// ---- частицы пыльцы ----
+function spawnSparks(cx, cy, scale, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = (40 + Math.random() * 130) * scale;
+    sparks.push({
+      x: cx + Math.cos(a) * r,
+      y: cy + Math.sin(a) * r,
+      vx: (Math.random() - 0.5) * 0.35,
+      vy: -0.15 - Math.random() * 0.55,
+      life: 1,
+      size: (0.8 + Math.random() * 1.8) * scale,
+      hue: Math.random() < 0.5 ? '#ffd0d6' : '#ffe4a0'
+    });
+  }
+}
+function drawSparks(ctx) {
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const p = sparks[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy -= 0.004; // слегка ускоряется вверх
+    p.life -= 0.007;
+    if (p.life <= 0) { sparks.splice(i, 1); continue; }
+    ctx.globalAlpha = p.life * 0.85;
+    ctx.fillStyle = p.hue;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---- главная отрисовка ----
+let exploded = false;
 
 function draw() {
   const ts = performance.now();
   if (bloomStart < 0) bloomStart = ts;
   const elapsed = ts - bloomStart;
-  const bloom = Math.min(1, elapsed / 1600);
-  const grow = Math.min(1, elapsed / 2200);
+  const bloom = easeOut(Math.min(1, elapsed / 1600));
+  const grow  = easeOut(Math.min(1, elapsed / 2200));
 
-  dbg.textContent = 'v3 | ' + elapsed.toFixed(0) + 'ms | bloom:' + bloom.toFixed(2)
-                    + ' | taps:' + tapCount + (errMsg ? ' | ERR:' + errMsg : '');
+  x.clearRect(0, 0, W, H);
 
-  try {
-    x.clearRect(0, 0, W, H);
-    x.fillStyle = 'rgba(30,5,5,1)';
-    x.fillRect(0, 0, W, H);
+  const scale = Math.min(W, H) / 560;
+  const cx = W / 2;
+  const cy = H * 0.40;
 
-    const scale = Math.min(W, H) / 560;
-    const cx = W / 2;
-    const cy = H * 0.4;
+  // фоновое свечение
+  const glow = x.createRadialGradient(cx, cy, 0, cx, cy, 340*scale);
+  glow.addColorStop(0, 'rgba(229,57,53,' + (0.16 * bloom) + ')');
+  glow.addColorStop(0.5, 'rgba(120,0,20,' + (0.07 * bloom) + ')');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = glow;
+  x.fillRect(0, 0, W, H);
 
-    const glow = x.createRadialGradient(cx, cy, 0, cx, cy, 300*scale);
-    glow.addColorStop(0, 'rgba(229,57,53,'+(0.15*bloom)+')');
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    x.fillStyle = glow;
-    x.fillRect(0, 0, W, H);
+  // лёгкое покачивание + дыхание
+  const breathe = 1 + Math.sin(ts * 0.002) * 0.012;
+  const sway = Math.sin(ts * 0.0006) * 0.025;
 
-    if (grow > 0.01) drawStem(x, cx, cy, scale, grow);
-    if (bloom > 0.01) drawRose(x, cx, cy, scale, bloom);
-  } catch(e) {
-    errMsg = e.message || String(e);
+  drawStem(x, cx, cy, scale, grow);
+
+  if (bloom > 0.01) {
+    x.save();
+    x.translate(cx, cy);
+    x.rotate(sway);
+    x.scale(breathe, breathe);
+    x.translate(-cx, -cy);
+    drawRose(x, cx, cy, scale, bloom, ts);
+    x.restore();
   }
+
+  // пыльца в момент раскрытия
+  if (!exploded && bloom > 0.98) {
+    exploded = true;
+    spawnSparks(cx, cy, scale, 28);
+  }
+  drawSparks(x);
 }
 
 setInterval(draw, 16);
 
+// ---- тап ----
 function onTap(e) {
-  if (e.cancelable) e.preventDefault();
+  if (e && e.cancelable) e.preventDefault();
   tapCount++;
   bloomStart = performance.now();
-  hint.textContent = 'v3 · тап ' + tapCount + ' 🌹';
+  exploded = false;
+  sparks.length = 0;
+  hint.textContent = 'тап ' + tapCount + ' 🌹';
 }
 document.addEventListener('touchstart', onTap, {passive: false});
 document.addEventListener('click', onTap);
