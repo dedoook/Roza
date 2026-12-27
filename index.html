@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>🌹 v5</title>
+<title>🌹 v6</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 html,body{margin:0;height:100%;background:#050203;overflow:hidden;touch-action:manipulation;
@@ -34,159 +34,262 @@ function fit() {
 fit();
 addEventListener('resize', fit);
 
-// ---- палитра ----
-const DARK  = ['#2b0000','#3a0000','#4a0000','#5c0000','#6d0000','#7a0000'];
-const MID   = ['#7a0000','#8b0000','#a80000','#c1121f','#d7263d','#e5383b'];
-const LIGHT = ['#c1121f','#e5383b','#ff4d5e','#ff6b7a','#ff8a94','#ffb3ba'];
+// ---- палитра: 0 = внутренний (яркий), 6 = внешний (тёмный) ----
+const P = [
+  { d:'#a80000', m:'#e5383b', l:'#ff8a94', e:'#ffb3ba' }, // 0
+  { d:'#8b0000', m:'#d7263d', l:'#ff4d5e', e:'#ff6b7a' }, // 1
+  { d:'#7a0000', m:'#c1121f', l:'#e5383b', e:'#ff4d5e' }, // 2
+  { d:'#5c0000', m:'#a80000', l:'#c1121f', e:'#d7263d' }, // 3
+  { d:'#4a0000', m:'#7a0000', l:'#a80000', e:'#c1121f' }, // 4
+  { d:'#2b0000', m:'#5c0000', l:'#7a0000', e:'#9a0000' }, // 5
+  { d:'#1a0000', m:'#3d0000', l:'#5c0000', e:'#7a0000' }  // 6 внешний
+];
+
+// ---- детерминированный рандом (лепестки не «дрожат») ----
+function rng(seed) {
+  let a = seed * 9301 + 49297;
+  return function() { a = (a * 9301 + 49297) % 233280; return a / 233280; };
+}
 
 // ---- состояние ----
 let bloomStart = -1;
 let tapCount = 0;
+let exploded = false;
 const sparks = [];
+const falling = [];
+const bokeh = [];
+let lastSpawn = 0;
+
+function initBokeh() {
+  bokeh.length = 0;
+  for (let i = 0; i < 40; i++) {
+    bokeh.push({
+      x: Math.random(), y: Math.random(),
+      r: 0.5 + Math.random() * 2.5,
+      speed: 0.1 + Math.random() * 0.3,
+      phase: Math.random() * Math.PI * 2,
+      hue: Math.random() < 0.5 ? '255,180,190' : '255,220,150'
+    });
+  }
+}
+initBokeh();
+
 const easeOut = t => 1 - Math.pow(1 - t, 3);
 
-// ---- лепесток ----
-function petalPath(ctx, len, wid) {
+// ---- форма лепестка с загибом кончика ----
+function petalPath(ctx, len, wid, curl) {
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.bezierCurveTo(len*0.25, -wid*1.15, len*0.85, -wid*0.95, len, -wid*0.05);
-  ctx.bezierCurveTo(len*0.92,  wid*0.35, len*0.55,  wid*0.75, len*0.15, wid*0.35);
-  ctx.bezierCurveTo(len*0.05,  wid*0.25, len*0.01, wid*0.08, 0, 0);
+  ctx.bezierCurveTo(len*0.20, -wid*1.05, len*0.70, -wid*0.95, len*0.92, -wid*0.25);
+  ctx.quadraticCurveTo(len*1.02 + curl*len*0.1, -wid*0.05, len*1.02, wid*0.08);
+  ctx.quadraticCurveTo(len*0.98, wid*0.20, len*0.92, wid*0.15);
+  ctx.bezierCurveTo(len*0.70, wid*0.75, len*0.30, wid*0.80, 0, 0);
   ctx.closePath();
 }
 
-function drawPetal(ctx, cx, cy, angle, len, wid, layer) {
+function drawPetal(ctx, cx, cy, angle, len, wid, layerIdx, seed) {
+  const rand = rng(seed);
+  const lenVar = len * (0.92 + rand() * 0.16);
+  const widVar = wid * (0.88 + rand() * 0.24);
+  const curl = (rand() - 0.5) * 0.3;
+  const pal = P[Math.min(layerIdx, 6)];
+
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(angle);
 
-  // тень под лепестком
+  // тень
   ctx.save();
-  ctx.translate(2, 3);
-  petalPath(ctx, len, wid);
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.translate(3, 4);
+  petalPath(ctx, lenVar, widVar, curl);
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.fill();
   ctx.restore();
 
-  // основной градиент
-  const g = ctx.createLinearGradient(0, -wid*0.6, len, wid*0.3);
-  const L = Math.min(layer, 5);
-  g.addColorStop(0, DARK[L]);
-  g.addColorStop(0.45, MID[L]);
-  g.addColorStop(0.80, LIGHT[L]);
+  // градиент
+  const g = ctx.createLinearGradient(0, -widVar*0.7, lenVar*0.95, widVar*0.4);
+  g.addColorStop(0, pal.d);
+  g.addColorStop(0.30, pal.m);
+  g.addColorStop(0.65, pal.l);
+  g.addColorStop(0.92, pal.e);
   g.addColorStop(1, '#ffe4e8');
-  petalPath(ctx, len, wid);
+  petalPath(ctx, lenVar, widVar, curl);
   ctx.fillStyle = g;
   ctx.fill();
 
   // внутренняя тень у основания
-  const sh = ctx.createRadialGradient(0, 0, 0, 0, 0, len*0.8);
-  sh.addColorStop(0, 'rgba(0,0,0,0.55)');
-  sh.addColorStop(0.35, 'rgba(0,0,0,0.18)');
+  const sh = ctx.createRadialGradient(0, 0, 0, 0, 0, lenVar*0.85);
+  sh.addColorStop(0, 'rgba(0,0,0,0.65)');
+  sh.addColorStop(0.30, 'rgba(0,0,0,0.25)');
+  sh.addColorStop(0.65, 'rgba(0,0,0,0.05)');
   sh.addColorStop(1, 'rgba(0,0,0,0)');
-  petalPath(ctx, len, wid);
+  petalPath(ctx, lenVar, widVar, curl);
   ctx.fillStyle = sh;
   ctx.fill();
 
   // блик по верхнему краю
   ctx.save();
-  petalPath(ctx, len, wid);
+  petalPath(ctx, lenVar, widVar, curl);
   ctx.clip();
-  const hl = ctx.createLinearGradient(0, -wid*0.9, len*0.6, -wid*0.2);
+  const hl = ctx.createLinearGradient(0, -widVar*1.1, lenVar*0.7, -widVar*0.1);
   hl.addColorStop(0, 'rgba(255,255,255,0)');
-  hl.addColorStop(0.5, 'rgba(255,220,225,0.4)');
+  hl.addColorStop(0.35, 'rgba(255,225,230,0.15)');
+  hl.addColorStop(0.55, 'rgba(255,235,240,0.55)');
+  hl.addColorStop(0.85, 'rgba(255,220,225,0.15)');
   hl.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = hl;
-  ctx.fillRect(0, -wid*1.2, len*1.1, wid*1.2);
+  ctx.fillRect(0, -widVar*1.3, lenVar*1.2, widVar*1.3);
   ctx.restore();
 
   // прожилка
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+  ctx.lineWidth = 0.9;
   ctx.beginPath();
-  ctx.moveTo(len*0.08, 0);
-  ctx.quadraticCurveTo(len*0.55, -wid*0.15, len*0.92, -wid*0.02);
+  ctx.moveTo(lenVar*0.06, 0);
+  ctx.quadraticCurveTo(lenVar*0.5, -widVar*0.12, lenVar*0.9, -widVar*0.03);
   ctx.stroke();
 
+  // рим-свет для внутренних слоёв
+  if (layerIdx < 3) {
+    ctx.strokeStyle = 'rgba(255,180,190,0.4)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(lenVar*0.88, -widVar*0.20);
+    ctx.quadraticCurveTo(lenVar*1.0, -widVar*0.05, lenVar*0.96, widVar*0.15);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
-// ---- роза ----
+function drawDewdrop(ctx, cx, cy, r) {
+  const g = ctx.createRadialGradient(cx - r*0.3, cy - r*0.3, r*0.1, cx, cy, r);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.3, 'rgba(255,220,230,0.5)');
+  g.addColorStop(0.8, 'rgba(180,100,120,0.3)');
+  g.addColorStop(1, 'rgba(80,20,30,0.5)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath(); ctx.arc(cx - r*0.35, cy - r*0.35, r*0.25, 0, Math.PI * 2); ctx.fill();
+}
+
 function drawRose(ctx, cx, cy, scale, bloom, t) {
-  // мягкая тень-подложка
-  const sh = ctx.createRadialGradient(cx, cy+12*scale, 0, cx, cy+12*scale, 180*scale);
-  sh.addColorStop(0, 'rgba(0,0,0,0.6)');
-  sh.addColorStop(0.6, 'rgba(0,0,0,0.25)');
+  // тень-подложка
+  const sh = ctx.createRadialGradient(cx, cy+14*scale, 0, cx, cy+14*scale, 190*scale);
+  sh.addColorStop(0, 'rgba(0,0,0,0.7)');
+  sh.addColorStop(0.55, 'rgba(0,0,0,0.3)');
   sh.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = sh;
   ctx.beginPath();
-  ctx.ellipse(cx, cy+14*scale, 180*scale*bloom, 48*scale*bloom, 0, 0, Math.PI*2);
+  ctx.ellipse(cx, cy+16*scale, 190*scale*bloom, 50*scale*bloom, 0, 0, Math.PI*2);
   ctx.fill();
 
-  // слои лепестков снаружи внутрь
-  const layers = 6;
+  // слои лепестков: L=6 (внешний, тёмный) рисуется первым, L=0 (внутренний, яркий) — последним
+  const layers = 7;
+  let seed = 1;
   for (let L = layers - 1; L >= 0; L--) {
-    const n = 7 + L*2;
-    const len = (58 + L*24) * scale * bloom;
-    const wid = (22 + L*7) * scale * bloom;
-    const off = L * 0.42 + Math.sin(t*0.0008 + L) * 0.05;
+    const n = 6 + L * 2;
+    const baseLen = (52 + L * 24) * scale * bloom;
+    const baseWid = (20 + L * 6.5) * scale * bloom;
+    const off = L * 0.42 + Math.sin(t*0.0008 + L*0.7) * 0.04;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + off;
-      drawPetal(ctx, cx, cy, a, len, wid, L);
+      drawPetal(ctx, cx, cy, a, baseLen, baseWid, L, seed);
+      seed += 17;
     }
   }
 
   // сердцевина
-  const coreR = 20*scale*bloom;
+  const coreR = 22 * scale * bloom;
   const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR);
   cg.addColorStop(0, '#ffe4e8');
-  cg.addColorStop(0.3, '#ffb3ba');
-  cg.addColorStop(0.6, '#e5383b');
-  cg.addColorStop(1, '#5c0000');
+  cg.addColorStop(0.15, '#ffb3ba');
+  cg.addColorStop(0.4, '#e5383b');
+  cg.addColorStop(0.75, '#7a0000');
+  cg.addColorStop(1, '#2b0000');
   ctx.fillStyle = cg;
   ctx.beginPath(); ctx.arc(cx, cy, coreR, 0, Math.PI*2); ctx.fill();
 
-  // спираль в сердцевине
-  ctx.strokeStyle = 'rgba(255,220,225,0.6)';
-  ctx.lineWidth = 1.4;
+  // спираль
+  ctx.strokeStyle = 'rgba(255,220,225,0.65)';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  for (let k = 0; k < 7; k += 0.12) {
-    const r = k * 2.4 * scale * bloom;
+  for (let k = 0; k < 9; k += 0.1) {
+    const r = k * 2.2 * scale * bloom;
     const px = cx + Math.cos(k*2.1) * r;
     const py = cy + Math.sin(k*2.1) * r;
     if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
   ctx.stroke();
+
+  // роса
+  if (bloom > 0.8) {
+    const drops = [
+      { a: 0.3, r: 90, s: 1.2 },
+      { a: 1.7, r: 110, s: 1.0 },
+      { a: 3.8, r: 100, s: 1.3 },
+      { a: 5.2, r: 85, s: 0.9 }
+    ];
+    for (const d of drops) {
+      const dx = cx + Math.cos(d.a) * d.r * scale * bloom;
+      const dy = cy + Math.sin(d.a) * d.r * scale * bloom * 0.6;
+      drawDewdrop(ctx, dx, dy, 3 * scale * d.s * bloom);
+    }
+  }
 }
 
-// ---- стебель ----
 function drawStem(ctx, cx, cy, scale, grow) {
   if (grow < 0.01) return;
-
-  // стебель с градиентом
-  const sg = ctx.createLinearGradient(cx-8*scale, cy, cx+8*scale, cy+210*scale*grow);
-  sg.addColorStop(0, '#143d18');
+  const sg = ctx.createLinearGradient(cx-10*scale, cy, cx+10*scale, cy+220*scale*grow);
+  sg.addColorStop(0, '#0d2b10');
   sg.addColorStop(0.5, '#1b5e20');
   sg.addColorStop(1, '#2e7d32');
   ctx.strokeStyle = sg;
-  ctx.lineWidth = 8*scale;
+  ctx.lineWidth = 9*scale;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(cx, cy);
-  ctx.bezierCurveTo(cx+16*scale, cy+90*scale,
-                    cx-16*scale, cy+150*scale,
-                    cx, cy+210*scale*grow);
+  ctx.bezierCurveTo(cx+18*scale, cy+90*scale,
+                    cx-18*scale, cy+155*scale,
+                    cx+2*scale, cy+220*scale*grow);
   ctx.stroke();
 
-  // блик на стебле
-  ctx.strokeStyle = 'rgba(102,187,106,0.55)';
-  ctx.lineWidth = 2*scale;
+  // блик
+  ctx.strokeStyle = 'rgba(102,187,106,0.6)';
+  ctx.lineWidth = 2.5*scale;
   ctx.beginPath();
-  ctx.moveTo(cx-1.5*scale, cy+8*scale);
-  ctx.bezierCurveTo(cx+14*scale, cy+90*scale,
-                    cx-14*scale, cy+150*scale,
-                    cx+1*scale, cy+205*scale*grow);
+  ctx.moveTo(cx-2*scale, cy+8*scale);
+  ctx.bezierCurveTo(cx+13*scale, cy+90*scale,
+                    cx-13*scale, cy+155*scale,
+                    cx+1*scale, cy+215*scale*grow);
   ctx.stroke();
+
+  // шипы
+  function thorn(px, py, dir) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(dir);
+    ctx.fillStyle = '#3d1a1a';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(8*scale, -3*scale, 14*scale, 0);
+    ctx.quadraticCurveTo(8*scale, 3*scale, 0, 0);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,220,200,0.25)';
+    ctx.beginPath();
+    ctx.moveTo(2*scale, -0.5*scale);
+    ctx.quadraticCurveTo(8*scale, -1.5*scale, 13*scale, -0.2*scale);
+    ctx.quadraticCurveTo(8*scale, 0.3*scale, 2*scale, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+  if (grow > 0.3) {
+    thorn(cx + 6*scale, cy + 60*scale, 0.3);
+    thorn(cx - 6*scale, cy + 105*scale, Math.PI - 0.4);
+    thorn(cx + 6*scale, cy + 155*scale, 0.5);
+    thorn(cx - 5*scale, cy + 195*scale, Math.PI - 0.3);
+  }
 
   // листья
   function leaf(px, py, rot, s) {
@@ -194,120 +297,175 @@ function drawStem(ctx, cx, cy, scale, grow) {
     ctx.translate(px, py);
     ctx.rotate(rot);
     ctx.scale(s, s);
-    // тень листа
+    // тень
     ctx.save();
-    ctx.translate(3, 4);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.translate(4, 5);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(30, -32, 72, -20, 82, -2);
-    ctx.bezierCurveTo(70, 24, 30, 32, 0, 0);
+    ctx.bezierCurveTo(35, -36, 78, -22, 88, -2);
+    ctx.bezierCurveTo(75, 26, 35, 36, 0, 0);
     ctx.fill();
     ctx.restore();
-    // сам лист
-    const lg = ctx.createLinearGradient(0, 0, 82, 0);
-    lg.addColorStop(0, '#143d18');
-    lg.addColorStop(0.5, '#2e7d32');
+    // лист
+    const lg = ctx.createLinearGradient(0, -20, 88, 20);
+    lg.addColorStop(0, '#0d2b10');
+    lg.addColorStop(0.4, '#1b5e20');
+    lg.addColorStop(0.75, '#2e7d32');
     lg.addColorStop(1, '#66bb6a');
     ctx.fillStyle = lg;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(30, -32, 72, -20, 82, -2);
-    ctx.bezierCurveTo(70, 24, 30, 32, 0, 0);
+    ctx.bezierCurveTo(35, -36, 78, -22, 88, -2);
+    ctx.bezierCurveTo(75, 26, 35, 36, 0, 0);
     ctx.fill();
-    // центральная прожилка
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.lineWidth = 1.3;
+    // прожилки
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(4, 0);
-    ctx.quadraticCurveTo(40, -4, 76, -1);
+    ctx.quadraticCurveTo(44, -4, 82, -1);
     ctx.stroke();
-    // боковые прожилки
-    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-    ctx.lineWidth = 0.8;
-    for (let k = 1; k <= 3; k++) {
-      const t = k / 4;
-      const bx = 4 + t * 68;
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = 0.9;
+    for (let k = 1; k <= 4; k++) {
+      const t = k / 5;
+      const bx = 4 + t * 74;
       ctx.beginPath();
       ctx.moveTo(bx, 0);
-      ctx.lineTo(bx + 8, -10);
+      ctx.lineTo(bx + 8, -11 + k);
       ctx.moveTo(bx, 0);
-      ctx.lineTo(bx + 8, 10);
+      ctx.lineTo(bx + 8, 11 - k);
       ctx.stroke();
     }
     // блик
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.moveTo(8, -6);
-    ctx.quadraticCurveTo(40, -22, 72, -8);
+    ctx.moveTo(8, -7);
+    ctx.quadraticCurveTo(44, -24, 78, -8);
     ctx.stroke();
     ctx.restore();
   }
-  leaf(cx + 8*scale, cy + 80*scale, -0.55, scale * grow);
-  leaf(cx - 8*scale, cy + 138*scale, Math.PI + 0.55, scale * 0.92 * grow);
+  leaf(cx + 8*scale, cy + 85*scale, -0.55, scale * grow);
+  leaf(cx - 8*scale, cy + 145*scale, Math.PI + 0.55, scale * 0.92 * grow);
 }
 
-// ---- частицы пыльцы ----
 function spawnSparks(cx, cy, scale, n) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2;
-    const r = (40 + Math.random() * 130) * scale;
+    const r = (40 + Math.random() * 140) * scale;
     sparks.push({
-      x: cx + Math.cos(a) * r,
-      y: cy + Math.sin(a) * r,
-      vx: (Math.random() - 0.5) * 0.35,
-      vy: -0.15 - Math.random() * 0.55,
-      life: 1,
-      size: (0.8 + Math.random() * 1.8) * scale,
-      hue: Math.random() < 0.5 ? '#ffd0d6' : '#ffe4a0'
+      x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r,
+      vx: (Math.random() - 0.5) * 0.4, vy: -0.15 - Math.random() * 0.6,
+      life: 1, size: (1 + Math.random() * 2) * scale,
+      hue: Math.random() < 0.5 ? '255,208,214' : '255,228,160',
+      twinkle: Math.random() * Math.PI * 2
     });
   }
 }
-function drawSparks(ctx) {
+function drawSparks(ctx, ts) {
   for (let i = sparks.length - 1; i >= 0; i--) {
     const p = sparks[i];
-    p.x += p.vx;
-    p.y += p.vy;
-    p.vy -= 0.004; // слегка ускоряется вверх
-    p.life -= 0.007;
+    p.x += p.vx; p.y += p.vy; p.vy -= 0.005; p.life -= 0.007;
     if (p.life <= 0) { sparks.splice(i, 1); continue; }
-    ctx.globalAlpha = p.life * 0.85;
-    ctx.fillStyle = p.hue;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-    ctx.fill();
+    const tw = 0.6 + 0.4 * Math.sin(ts*0.01 + p.twinkle);
+    ctx.globalAlpha = p.life * 0.9 * tw;
+    ctx.fillStyle = 'rgb(' + p.hue + ')';
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = p.life * 0.3 * tw;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * 3, 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
 }
 
-// ---- главная отрисовка ----
-let exploded = false;
+function drawBokeh(ctx, ts) {
+  for (const b of bokeh) {
+    const px = b.x * W;
+    const py = (b.y * H + ts * 0.02 * b.speed) % H;
+    const alpha = 0.12 + 0.12 * Math.sin(ts*0.001 + b.phase);
+    const r = b.r * (0.8 + 0.2 * Math.sin(ts*0.002 + b.phase));
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgb(' + b.hue + ')';
+    ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function spawnFalling(cx, cy, scale) {
+  for (let i = 0; i < 3; i++) {
+    falling.push({
+      x: cx + (Math.random() - 0.5) * 220 * scale,
+      y: cy + (Math.random() - 0.5) * 40 * scale,
+      vx: (Math.random() - 0.5) * 0.6,
+      vy: 0.3 + Math.random() * 0.4,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.03,
+      size: (10 + Math.random() * 14) * scale,
+      life: 1,
+      hue: Math.random() < 0.5 ? '#c1121f' : '#e5383b',
+      sway: Math.random() * Math.PI * 2
+    });
+  }
+}
+function drawFalling(ctx, ts) {
+  for (let i = falling.length - 1; i >= 0; i--) {
+    const p = falling[i];
+    p.x += p.vx + Math.sin(ts*0.002 + p.sway) * 0.4;
+    p.y += p.vy;
+    p.rot += p.vrot;
+    p.life -= 0.004;
+    if (p.life <= 0 || p.y > H + 60) { falling.splice(i, 1); continue; }
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.globalAlpha = p.life * 0.75;
+    const g = ctx.createLinearGradient(-p.size, 0, p.size, 0);
+    g.addColorStop(0, '#7a0000');
+    g.addColorStop(0.5, p.hue);
+    g.addColorStop(1, '#ff8a94');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
 
 function draw() {
   const ts = performance.now();
   if (bloomStart < 0) bloomStart = ts;
   const elapsed = ts - bloomStart;
-  const bloom = easeOut(Math.min(1, elapsed / 1600));
-  const grow  = easeOut(Math.min(1, elapsed / 2200));
+  const bloom = easeOut(Math.min(1, elapsed / 1800));
+  const grow  = easeOut(Math.min(1, elapsed / 2400));
 
   x.clearRect(0, 0, W, H);
+
+  // фон
+  const bg = x.createRadialGradient(W/2, H*0.45, 0, W/2, H*0.45, Math.max(W, H));
+  bg.addColorStop(0, '#1a0508');
+  bg.addColorStop(0.5, '#0d0203');
+  bg.addColorStop(1, '#030000');
+  x.fillStyle = bg;
+  x.fillRect(0, 0, W, H);
+
+  drawBokeh(x, ts);
 
   const scale = Math.min(W, H) / 560;
   const cx = W / 2;
   const cy = H * 0.40;
 
-  // фоновое свечение
+  // свечение
   const glow = x.createRadialGradient(cx, cy, 0, cx, cy, 340*scale);
-  glow.addColorStop(0, 'rgba(229,57,53,' + (0.16 * bloom) + ')');
-  glow.addColorStop(0.5, 'rgba(120,0,20,' + (0.07 * bloom) + ')');
+  glow.addColorStop(0, 'rgba(229,57,53,' + (0.22 * bloom) + ')');
+  glow.addColorStop(0.4, 'rgba(150,0,30,' + (0.09 * bloom) + ')');
   glow.addColorStop(1, 'rgba(0,0,0,0)');
   x.fillStyle = glow;
   x.fillRect(0, 0, W, H);
 
-  // лёгкое покачивание + дыхание
-  const breathe = 1 + Math.sin(ts * 0.002) * 0.012;
-  const sway = Math.sin(ts * 0.0006) * 0.025;
+  const breathe = 1 + Math.sin(ts * 0.002) * 0.015;
+  const sway = Math.sin(ts * 0.0006) * 0.028;
 
   drawStem(x, cx, cy, scale, grow);
 
@@ -321,23 +479,28 @@ function draw() {
     x.restore();
   }
 
-  // пыльца в момент раскрытия
   if (!exploded && bloom > 0.98) {
     exploded = true;
-    spawnSparks(cx, cy, scale, 28);
+    spawnSparks(cx, cy, scale, 32);
   }
-  drawSparks(x);
+  drawSparks(x, ts);
+
+  if (bloom > 0.95 && ts - lastSpawn > 1500) {
+    lastSpawn = ts;
+    spawnFalling(cx, cy, scale);
+  }
+  drawFalling(x, ts);
 }
 
 setInterval(draw, 16);
 
-// ---- тап ----
 function onTap(e) {
   if (e && e.cancelable) e.preventDefault();
   tapCount++;
   bloomStart = performance.now();
   exploded = false;
   sparks.length = 0;
+  falling.length = 0;
   hint.textContent = 'тап ' + tapCount + ' 🌹';
 }
 document.addEventListener('touchstart', onTap, {passive: false});
