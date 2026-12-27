@@ -7,11 +7,14 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   html,body{margin:0;height:100%;background:#050203;overflow:hidden;
-            -webkit-tap-highlight-color:transparent;touch-action:none}
+            -webkit-tap-highlight-color:transparent;
+            -webkit-user-select:none;user-select:none;
+            touch-action:manipulation}
   canvas{display:block;width:100%;height:100%}
-  #hint{position:fixed;left:0;right:0;bottom:16px;text-align:center;
-        color:#ff6b6b;font:12px/1.4 -apple-system,system-ui,monospace;
-        opacity:.55;pointer-events:none;transition:opacity .8s}
+  #hint{position:fixed;left:0;right:0;bottom:20px;text-align:center;
+        color:#ff6b6b;font:13px/1.4 -apple-system,system-ui,monospace;
+        opacity:.75;pointer-events:none;transition:opacity .8s;
+        text-shadow:0 0 12px rgba(255,107,107,.6)}
 </style>
 </head>
 <body>
@@ -29,14 +32,11 @@ function fit(){
   c.style.width = W+'px'; c.style.height = H+'px';
   x.setTransform(DPR,0,0,DPR,0,0);
 }
-fit(); addEventListener('resize', ()=>{ fit(); start(); });
+fit();
+addEventListener('resize', fit);
 
-// ---------- утилиты ----------
-const lerp = (a,b,t)=>a+(b-a)*t;
 const easeOut = t=>1-Math.pow(1-t,3);
 
-// ---------- лепесток ----------
-// рисуем лепесток в локальных координатах: основание в (0,0), кончик в (len,0)
 function petalPath(len, wid){
   x.beginPath();
   x.moveTo(0,0);
@@ -46,33 +46,27 @@ function petalPath(len, wid){
   x.closePath();
 }
 
-function drawPetal(cx, cy, angle, len, wid, layer, t){
+function drawPetal(cx, cy, angle, len, wid, layer){
   x.save();
   x.translate(cx, cy);
   x.rotate(angle);
-
-  // тень под лепестком
   x.save();
   x.translate(2, 3);
   petalPath(len, wid);
   x.fillStyle = 'rgba(0,0,0,0.35)';
   x.fill();
   x.restore();
-
-  // основной градиент: тёмная база -> насыщенный центр -> светлый край
   const g = x.createLinearGradient(0, -wid*0.6, len, wid*0.3);
   const dark  = ['#3a0000','#4a0000','#5c0000','#6d0000','#7a0000'][layer];
   const mid   = ['#8b0000','#a80000','#c1121f','#d7263d','#e5383b'][layer];
   const light = ['#c1121f','#e5383b','#ff4d5e','#ff6b7a','#ff8a94'][layer];
-  g.addColorStop(0.00, dark);
+  g.addColorStop(0, dark);
   g.addColorStop(0.45, mid);
   g.addColorStop(0.80, light);
-  g.addColorStop(1.00, '#ffd0d6');
+  g.addColorStop(1, '#ffd0d6');
   petalPath(len, wid);
   x.fillStyle = g;
   x.fill();
-
-  // внутренняя тень у основания
   const sh = x.createRadialGradient(0,0,0, 0,0,len*0.8);
   sh.addColorStop(0, 'rgba(0,0,0,0.55)');
   sh.addColorStop(0.35,'rgba(0,0,0,0.18)');
@@ -80,8 +74,6 @@ function drawPetal(cx, cy, angle, len, wid, layer, t){
   petalPath(len, wid);
   x.fillStyle = sh;
   x.fill();
-
-  // блик по верхнему краю
   x.save();
   petalPath(len, wid);
   x.clip();
@@ -92,21 +84,16 @@ function drawPetal(cx, cy, angle, len, wid, layer, t){
   x.fillStyle = hl;
   x.fillRect(0,-wid*1.2,len*1.1,wid*1.2);
   x.restore();
-
-  // тонкая прожилка
   x.strokeStyle = 'rgba(255,255,255,0.10)';
   x.lineWidth = 0.8;
   x.beginPath();
   x.moveTo(len*0.08, 0);
   x.quadraticCurveTo(len*0.55, -wid*0.15, len*0.92, -wid*0.02);
   x.stroke();
-
   x.restore();
 }
 
-// ---------- роза ----------
 function drawRose(cx, cy, scale, t, bloom){
-  // мягкая тень-подложка
   const sh = x.createRadialGradient(cx, cy+10*scale, 0, cx, cy+10*scale, 170*scale);
   sh.addColorStop(0,'rgba(0,0,0,0.55)');
   sh.addColorStop(0.6,'rgba(0,0,0,0.25)');
@@ -116,20 +103,18 @@ function drawRose(cx, cy, scale, t, bloom){
   x.ellipse(cx, cy+12*scale, 170*scale, 46*scale, 0, 0, Math.PI*2);
   x.fill();
 
-  // слои: снаружи внутрь
   const layers = 6;
   for (let L = layers-1; L >= 0; L--){
     const n    = 7 + L*2;
-    const len  = (58 + L*24) * scale * (0.55 + 0.45*bloom);
-    const wid  = (22 + L*7)  * scale * (0.55 + 0.45*bloom);
+    const len  = (58 + L*24) * scale * (0.4 + 0.6*bloom);
+    const wid  = (22 + L*7)  * scale * (0.4 + 0.6*bloom);
     const off  = L*0.42 + Math.sin(t*0.0008 + L)*0.06;
     for (let i = 0; i < n; i++){
       const a = (i/n)*Math.PI*2 + off;
-      drawPetal(cx, cy, a, len, wid, Math.min(L,5), t);
+      drawPetal(cx, cy, a, len, wid, Math.min(L,5));
     }
   }
 
-  // сердцевина — спираль
   const coreR = 20*scale;
   const cg = x.createRadialGradient(cx, cy, 0, cx, cy, coreR);
   cg.addColorStop(0,'#ffb3ba');
@@ -150,8 +135,7 @@ function drawRose(cx, cy, scale, t, bloom){
   x.stroke();
 }
 
-// ---------- стебель ----------
-function drawStem(cx, cy, scale, t, grow){
+function drawStem(cx, cy, scale, grow){
   x.save();
   x.lineCap = 'round';
   x.strokeStyle = '#1b3d1e';
@@ -162,8 +146,6 @@ function drawStem(cx, cy, scale, t, grow){
                   cx - 16*scale, cy + 150*scale,
                   cx + 2*scale, cy + 210*scale*grow);
   x.stroke();
-
-  // блик на стебле
   x.strokeStyle = 'rgba(80,160,90,0.55)';
   x.lineWidth = 2*scale;
   x.beginPath();
@@ -173,7 +155,6 @@ function drawStem(cx, cy, scale, t, grow){
                   cx + 1*scale, cy + 205*scale*grow);
   x.stroke();
 
-  // листья
   function leaf(px, py, rot, s){
     x.save();
     x.translate(px,py); x.rotate(rot); x.scale(s,s);
@@ -187,11 +168,9 @@ function drawStem(cx, cy, scale, t, grow){
     x.bezierCurveTo(28,-30, 68,-18, 78,-2);
     x.bezierCurveTo(66, 22, 28, 30, 0, 0);
     x.fill();
-    // прожилка
     x.strokeStyle = 'rgba(0,0,0,0.28)';
     x.lineWidth = 1.2;
     x.beginPath(); x.moveTo(4,0); x.quadraticCurveTo(40,-4,72,-1); x.stroke();
-    // блик
     x.strokeStyle = 'rgba(255,255,255,0.18)';
     x.beginPath(); x.moveTo(8,-6); x.quadraticCurveTo(40,-18,68,-8); x.stroke();
     x.restore();
@@ -201,7 +180,6 @@ function drawStem(cx, cy, scale, t, grow){
   x.restore();
 }
 
-// ---------- частицы-пыльца ----------
 const sparks = [];
 function spawnSparks(cx, cy, scale, n){
   for (let i=0;i<n;i++){
@@ -229,43 +207,44 @@ function drawSparks(){
   x.globalAlpha = 1;
 }
 
-// ---------- анимация ----------
-let startT = 0, raf = null, exploded = false;
-function start(){
-  startT = performance.now();
+// === ГЛАВНЫЙ ФИКС: bloomStart задаётся на первом кадре RAF ===
+let bloomStart = 0, exploded = false, lastTapTime = 0;
+
+function resetBloom(){
+  bloomStart = 0;
   exploded = false;
   sparks.length = 0;
-  cancelAnimationFrame(raf);
-  loop();
 }
-function loop(){
-  const now = performance.now();
-  const t = now - startT;
-  const bloom = easeOut(Math.min(1, t/1600));
-  const grow  = easeOut(Math.min(1, t/2200));
+
+function loop(ts){
+  if (!bloomStart) bloomStart = ts;
+  const elapsed = ts - bloomStart;
+  const bloom = easeOut(Math.min(1, elapsed/1600));
+  const grow  = easeOut(Math.min(1, elapsed/2200));
 
   x.clearRect(0,0,W,H);
 
   const scale = Math.min(W,H)/560;
   const cx = W/2;
   const cy = H*0.40;
+  const breathe = 1 + Math.sin(ts*0.002)*0.012;
 
-  // фоновое свечение
   const glow = x.createRadialGradient(cx, cy, 0, cx, cy, 300*scale);
-  glow.addColorStop(0, `rgba(229,57,53,${0.14*bloom})`);
-  glow.addColorStop(0.5, `rgba(120,0,20,${0.06*bloom})`);
+  glow.addColorStop(0, 'rgba(229,57,53,'+(0.14*bloom)+')');
+  glow.addColorStop(0.5, 'rgba(120,0,20,'+(0.06*bloom)+')');
   glow.addColorStop(1, 'rgba(0,0,0,0)');
   x.fillStyle = glow;
   x.fillRect(0,0,W,H);
 
-  drawStem(cx, cy, scale, t, grow);
+  drawStem(cx, cy, scale, grow);
 
+  const totalScale = (0.4 + 0.6*bloom) * breathe;
   x.save();
   x.translate(cx, cy);
-  x.scale(0.55 + 0.45*bloom, 0.55 + 0.45*bloom);
-  x.rotate(Math.sin(t*0.0006)*0.02);
+  x.scale(totalScale, totalScale);
+  x.rotate(Math.sin(ts*0.0006)*0.02);
   x.translate(-cx, -cy);
-  drawRose(cx, cy, scale, t, bloom);
+  drawRose(cx, cy, scale, ts, bloom);
   x.restore();
 
   if (!exploded && bloom > 0.98){
@@ -274,15 +253,21 @@ function loop(){
   }
   drawSparks();
 
-  raf = requestAnimationFrame(loop);
+  requestAnimationFrame(loop);
 }
+requestAnimationFrame(loop);
 
-start();
-
-addEventListener('pointerdown', ()=>{
+// === ГЛАВНЫЙ ФИКС: три обработчика для iOS/Telegram ===
+function onTap(){
+  const now = Date.now();
+  if (now - lastTapTime < 250) return;
+  lastTapTime = now;
   document.getElementById('hint').style.opacity = 0;
-  start();
-});
+  resetBloom();
+}
+document.addEventListener('click', onTap);
+document.addEventListener('touchend', onTap);
+document.addEventListener('pointerdown', onTap);
 </script>
 </body>
 </html>
